@@ -21,41 +21,52 @@ fi
 
 # Check what cuDSS library expects
 echo -e "\n3. cuDSS Library Dependencies:"
-if [[ -f "/lib/aarch64-linux-gnu/libcudss.so.0" ]]; then
-    echo "cuDSS library found:"
-    ls -la /lib/aarch64-linux-gnu/libcudss.so.0
-
-    echo -e "\ncuDSS library dependencies:"
-    ldd /lib/aarch64-linux-gnu/libcudss.so.0 | grep cublas || echo "No cublas dependency found"
-
-    echo -e "\ncuDSS library symbols (cublas functions):"
-    nm -D /lib/aarch64-linux-gnu/libcudss.so.0 | grep cublas | head -5 || echo "No cublas symbols found"
-else
-    echo "cuDSS library not found at /lib/aarch64-linux-gnu/libcudss.so.0"
-    CUDSS_LIB=$(find /usr /lib -name "libcudss.so.0" 2>/dev/null | head -n 1)
-    if [[ -z "$CUDSS_LIB" ]]; then
-        echo "❌ libcudss.so.0 is missing!"
-        exit 1
-    else
-        echo "cuDSS library found at: $CUDSS_LIB"
-    fi
+# Look the library up in the loader cache instead of hardcoding its SONAME
+# (libcudss.so.0 with cuDSS 0.x, libcudss.so.1 with cuDSS 1.x)
+CUDSS_LIB=$(ldconfig -p | awk '/[[:space:]]libcudss\.so\.[0-9]+ / && !found { print $NF; found = 1 }')
+if [[ -z "$CUDSS_LIB" ]]; then
+    echo "❌ libcudss.so.* is missing!"
+    exit 1
 fi
+echo "cuDSS library found:"
+ls -la "$CUDSS_LIB"
 
-# Test linking with cuDSS
+echo -e "\ncuDSS library dependencies:"
+ldd "$CUDSS_LIB" | grep cublas || echo "No cublas dependency found"
+
+echo -e "\ncuDSS library symbols (cublas functions):"
+nm -D "$CUDSS_LIB" | grep cublas | head -5 || echo "No cublas symbols found"
+
+# Build and run a program that calls cuDSS
 echo -e "\n4. Test Linking with cuDSS:"
 cat > /tmp/test_cudss.cpp << 'EOF'
-#include <iostream>
+#include <cstdio>
+#include <cudss.h>
+
 int main() {
-    std::cout << "Testing cuDSS linking..." << std::endl;
+    int major = 0, minor = 0, patch = 0;
+    cudssGetProperty(MAJOR_VERSION, &major);
+    cudssGetProperty(MINOR_VERSION, &minor);
+    cudssGetProperty(PATCH_LEVEL, &patch);
+    printf("cuDSS runtime version: %d.%d.%d\n", major, minor, patch);
+
+    cudssHandle_t handle;
+    cudssStatus_t status = cudssCreate(&handle);
+    if (status != CUDSS_STATUS_SUCCESS) {
+        fprintf(stderr, "cudssCreate failed with status %d\n", (int)status);
+        return 1;
+    }
+    cudssDestroy(handle);
+    printf("cuDSS handle created and destroyed\n");
     return 0;
 }
 EOF
 
 echo "Compiling test program with cuDSS..."
-if g++ -o /tmp/test_cudss /tmp/test_cudss.cpp -lcudss 2>&1; then
-    echo "✅ Linking with cuDSS succeeded"
+if g++ -o /tmp/test_cudss /tmp/test_cudss.cpp -I/usr/local/cuda/include -lcudss 2>&1 && /tmp/test_cudss; then
+    echo "✅ cuDSS test program built and ran successfully"
 else
-    echo "❌ Linking with cuDSS failed - this confirms the version mismatch or missing library"
+    echo "❌ Linking with or running cuDSS failed"
     exit 1
 fi
 
