@@ -55,12 +55,12 @@ elif [ "${TENSORRT_URL%.tar.gz}" != "$TENSORRT_URL" ] || [ "${TENSORRT_URL%.tgz}
     tar -xzf "${FILENAME}" -C tensorrt-extracted --strip-components=1
     cd tensorrt-extracted
 
-    # Detect architecture for library paths
-    if [ "${CUDA_ARCH}" = "tegra-aarch64" ]; then
-        # Jetson: use targets/aarch64-linux
-        LIB_DIR="/usr/local/cuda/targets/aarch64-linux/lib"
-    elif [ "${CUDA_ARCH}" = "aarch64" ] || [ "${IS_SBSA}" = "1" ]; then
-        # ARM64 SBSA: use /usr/lib/aarch64-linux-gnu
+    # Detect architecture for library paths.
+    # Use a default loader directory: libnvinfer dlopen()s libnvinfer_builder_resource_*.so.<ver>
+    # by file name, while ldconfig only indexes them under their do_not_link_against_* SONAME,
+    # so a directory listed only in ld.so.conf.d makes engine builds fail with Error Code 6 (#1576).
+    if [ "${CUDA_ARCH}" = "tegra-aarch64" ] || [ "${CUDA_ARCH}" = "aarch64" ] || [ "${IS_SBSA}" = "1" ]; then
+        # Jetson and ARM64 SBSA: use /usr/lib/aarch64-linux-gnu (as the JetPack .deb packages do)
         LIB_DIR="/usr/lib/aarch64-linux-gnu"
     else
         # x86_64: use /usr/lib/x86_64-linux-gnu
