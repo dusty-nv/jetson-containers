@@ -40,5 +40,13 @@ if [ "$FORCE_BUILD" == "on" ]; then
 	exit 1
 fi
 
-uv pip install sgl-kernel "sglang[all]~=${SGLANG_VERSION}" || \
-uv pip install sgl-kernel "sglang[all]~=${SGLANG_VERSION_SPEC}"
+# Clone and build sgl-kernel from source for Jetson AGX Orin (sm_87)
+git clone https://github.com/sgl-project/sgl-kernel.git /opt/sgl-kernel
+cd /opt/sgl-kernel
+export TORCH_CUDA_ARCH_LIST="8.7"
+export FLASH_ATTN_CUDA_ARCHS="87"
+export MAX_JOBS=10
+python3 -m pip install --no-build-isolation .
+cd /
+#uv pip install sgl-kernel "sglang[all]~=${SGLANG_VERSION}" || \
+#uv pip install sgl-kernel "sglang[all]~=${SGLANG_VERSION_SPEC}"

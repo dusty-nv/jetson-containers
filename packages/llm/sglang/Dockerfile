@@ -24,6 +24,11 @@ RUN apt-get update -y && \
         libsndfile1-dev \
         libprotobuf-dev \
         libsm6 \
+        ffmpeg \
+        libavutil-dev \
+        libavcodec-dev \
+        libavformat-dev \
+        libavdevice-dev \
         libxext6 \
         libgl1 && \
     apt-get clean && \

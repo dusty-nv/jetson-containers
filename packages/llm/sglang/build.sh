@@ -44,6 +44,7 @@ else
 fi
 export CMAKE_BUILD_PARALLEL_LEVEL="${CORES}"
 export MAX_JOBS="${CORES}"
+export LD_LIBRARY_PATH=/usr/local/cuda/lib64:$LD_LIBRARY_PATH
 
 # --- BUILD SGLANG WHEEL (THE RIGHT WAY) ---
 echo "🚀 Building sglang wheel ONLY with MAX_JOBS=${CORES}"

@@ -33,5 +33,5 @@ def sglang(version, version_spec=None, requires=None, depends=None, default=Fals
     return pkg, builder
 
 package = [
-    sglang('0.5.19', '0.5.11', depends=['flashinfer', 'sgl-kernel:0.5.11', 'torchao:0.17.0'], default=True), # Compatible with CUDA 13 (Spark and Thor)
+    sglang('1.0.0', '0.5.11', depends=['flashinfer', 'sgl-kernel:0.5.11', 'torchao:0.17.0'], default=True), # Compatible with CUDA 13 (Spark and Thor)
 ]
