@@ -1,7 +1,7 @@
-from jetson_containers import CUDA_VERSION, IS_SBSA, update_dependencies
-from packaging.version import Version
+from jetson_containers import IS_SBSA, update_dependencies
+from packages.llm.sglang.version import SGLANG_REF, SGL_KERNEL_VERSION
 
-def sglang(version, version_spec=None, requires=None, depends=None, default=False):
+def sglang(version, version_spec=None, ref=None, requires=None, depends=None, default=False):
     pkg = package.copy()
 
     if requires:
@@ -18,6 +18,7 @@ def sglang(version, version_spec=None, requires=None, depends=None, default=Fals
     pkg['build_args'] = {
         'SGLANG_VERSION': version,
         'SGLANG_VERSION_SPEC': version_spec,
+        'SGLANG_REF': ref or '',
         'IS_SBSA': IS_SBSA
     }
 
@@ -33,5 +34,18 @@ def sglang(version, version_spec=None, requires=None, depends=None, default=Fals
     return pkg, builder
 
 package = [
-    sglang('1.0.0', '0.5.11', depends=['flashinfer', 'sgl-kernel:0.5.11', 'torchao:0.17.0'], default=True), # Compatible with CUDA 13 (Spark and Thor)
+    # These are the versions pinned by SGLang's python/pyproject.toml at SGLANG_REF. Keep them in
+    # sync: pip would otherwise swap torch in a later stage and break everything compiled before.
+    sglang('main', ref=SGLANG_REF, default=True, depends=[
+        'pytorch:2.15',
+        'torchvision:0.29.2',
+        'torchaudio:2.11.1',
+        'torchcodec:0.17.0-pytorch:2.15',
+        'triton:3.8.0',
+        'transformers:5.19.0',
+        'flashinfer:0.7.7',
+        f'sgl-kernel:{SGL_KERNEL_VERSION}',
+        # Qwen4 sparse attention decodes with it below sm_90, SGLang's own kernels only work on sm_90+
+        'flash-attention',
+    ]),
 ]

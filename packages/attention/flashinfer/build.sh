@@ -46,9 +46,26 @@ else
   export FLASHINFER_CUDA_ARCH_LIST="8.7 9.0a 10.0a 10.3a 11.0f 12.0f"
 fi
 
+# the optional multi-node MoE backend (NIXL-EP) isn't used on Jetson
+export BUILD_NVEP=0
+
 uv pip install -r requirements.txt --prerelease=allow
 cd /opt/flashinfer/
 uv build --no-build-isolation -v --wheel . --out-dir /opt/wheels/ || echo "failed to build flashinfer wheel"
+if [ -d /opt/flashinfer/flashinfer-jit-cache-provider ]; then
+  # FlashInfer >= 0.7: the AOT kernels live in one provider wheel per GPU architecture and
+  # flashinfer-jit-cache is only a shim depending on them. No published provider covers sm87.
+  # The prebuilt cubins are skipped: they're SM90+ only and get downloaded on demand.
+  for arch in ${FLASHINFER_CUDA_ARCH_LIST}; do
+    cd /opt/flashinfer/flashinfer-jit-cache-provider
+    rm -rf build flashinfer_jit_cache_provider/jit_cache
+    FLASHINFER_JIT_CACHE_PROVIDER_ARCH="${arch}" \
+    uv build --no-build-isolation -v --wheel . --out-dir /opt/wheels/
+  done
+  cd /opt/flashinfer/flashinfer-jit-cache
+  FLASHINFER_JIT_CACHE_PROVIDER_ARCHS="${FLASHINFER_CUDA_ARCH_LIST}" \
+  uv build --no-build-isolation -v --wheel . --out-dir /opt/wheels/
+else
 cd /opt/flashinfer/flashinfer-cubin
 uv build --no-build-isolation -v --wheel . --out-dir /opt/wheels/ || echo "failed to build flashinfer-cubin wheel"
 # gen_all_modules() calls gen_bgmv_moe_module() unconditionally, but that kernel only supports
@@ -56,6 +73,7 @@ uv build --no-build-isolation -v --wheel . --out-dir /opt/wheels/ || echo "faile
 sed -i -E 's/^( *)jit_specs\.append\(gen_bgmv_moe_module\(\)\)$/\1if any(v for k, v in sm_capabilities.items() if k.startswith(("sm9", "sm1"))):\n\1    jit_specs.append(gen_bgmv_moe_module())/' /opt/flashinfer/flashinfer/aot.py
 cd /opt/flashinfer/flashinfer-jit-cache
 uv build --no-build-isolation -v --wheel . --out-dir /opt/wheels/ || echo "failed to build flashinfer-jit-cache wheel"
+fi
 # Install AOT wheel
 uv pip install /opt/wheels/flashinfer*.whl
 

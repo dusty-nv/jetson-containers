@@ -1,0 +1,82 @@
+diff --git a/python/sglang/srt/layers/ple_host_table.py b/python/sglang/srt/layers/ple_host_table.py
+index 8b70c80..78bb992 100644
+--- a/python/sglang/srt/layers/ple_host_table.py
++++ b/python/sglang/srt/layers/ple_host_table.py
+@@ -356,11 +356,11 @@ def check_file_backend_supported(device_index: int = 0) -> None:
+             "device reads pageable host memory."
+         )
+     if not supported:
+-        raise ValueError(
+-            "--ple-offload-backend file needs a device that reads pageable "
+-            "host memory (GB10, or a discrete GPU with HMM on the open kernel "
+-            "modules). This device reports it does not; use "
+-            "--ple-offload-backend pinned."
++        # Jetson Orin: the GPU cannot dereference the mapping, so every gather
++        # copies its rows on the host (Qwen4ExpPinnedHostEmbedding._stage_rows).
++        logger.warning(
++            "PLE table: this device does not read pageable host memory; every "
++            "PLE lookup is gathered on the CPU and copied to the GPU"
+         )
+ 
+ 
+@@ -407,6 +407,12 @@ def device_faults_pageable_pages(device_index: int = 0) -> bool:
+     return reads == 1 and host_tables == 0
+ 
+ 
++def device_needs_host_gather(device_index: int = 0) -> bool:
++    """Whether the GPU has no access at all to pageable host memory (Jetson Orin), so
++    a file-backed table can only be read by the CPU."""
++    return device_reads_pageable_memory(device_index) is False
++
++
+ def _device_attribute(attribute: int, device_index: int) -> Optional[int]:
+     """``cudaDeviceGetAttribute`` through the CUDA runtime library; None when it
+     cannot be queried."""
+diff --git a/python/sglang/srt/models/qwen4_exp.py b/python/sglang/srt/models/qwen4_exp.py
+index 0f668ad..1201ac3 100644
+--- a/python/sglang/srt/models/qwen4_exp.py
++++ b/python/sglang/srt/models/qwen4_exp.py
+@@ -75,6 +75,7 @@ from sglang.srt.layers.ple_host_table import (
+     advise_rows_willneed,
+     allocate_ple_host_table,
+     device_faults_pageable_pages,
++    device_needs_host_gather,
+     make_ple_file_prefetcher,
+     make_ple_file_rss_trimmer,
+ )
+@@ -1080,10 +1081,15 @@ class Qwen4ExpPinnedHostEmbedding(VocabParallelEmbedding):
+         )
+         # CUDA prefill gathers may stage file-backed rows on the host.
+         table_path = getattr(host_table, "_sglang_ple_file_path", None)
+-        self._stages_on_host = (
+-            not _is_npu
+-            and table_path is not None
+-            and torch.cuda.is_available()
++        file_backed_on_cuda = (
++            not _is_npu and table_path is not None and torch.cuda.is_available()
++        )
++        # The kernel can never read the table here: stage every gather, any size.
++        self._host_gather_only = file_backed_on_cuda and device_needs_host_gather(
++            torch.cuda.current_device()
++        )
++        self._stages_on_host = self._host_gather_only or (
++            file_backed_on_cuda
+             and device_faults_pageable_pages(torch.cuda.current_device())
+         )
+         # The host copy advises its rows' pages through this descriptor first.
+@@ -1177,6 +1183,15 @@ class Qwen4ExpPinnedHostEmbedding(VocabParallelEmbedding):
+         whose page the GPU has not mapped is a fault served one at a time, ~0.5 ms per page,
+         seconds per prefill chunk. A GPU that reads through the host's page tables (GB10),
+         decode-sized gathers and captured ones stay in the kernel."""
++        if self._host_gather_only:
++            if torch.cuda.is_current_stream_capturing():
++                # A replay would reuse the rows staged at capture time.
++                raise RuntimeError(
++                    "The file-backed PLE table is gathered on the CPU on this "
++                    "device and cannot be captured in a CUDA graph; launch with "
++                    "--cuda-graph-backend-decode disabled"
++                )
++            return True
+         return (
+             self._stages_on_host
+             and flat_ids.is_cuda

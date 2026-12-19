@@ -208,6 +208,7 @@ def transformers_git(version, repo='huggingface/transformers', branch=None, requ
 package = [
     transformers_pypi('5.14.1', default=True, requires='>=36'),
     transformers_pypi('5.16.1', requires='>=36'),
+    transformers_pypi('5.19.0', requires='>=36'), # pinned by sglang main
     # transformers_pypi('4.46.3', default=(L4T_VERSION.major < 36), requires='<36'),   # 4.46.3 is the last version that supports Python 3.8
     # Commenting out git version to avoid version conflicts
     # transformers_git('latest', default=False, requires=None),                         # will always resolve to the latest git version from huggingface/transformers

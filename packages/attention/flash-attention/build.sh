@@ -18,6 +18,12 @@ git status
 
 # Forcefully override architecture list and CUDA_ARCHITECTURES in setup.py
 
+# The headers of PyTorch 2.15+ need C++20
+if python3 -c 'import sys, torch; sys.exit(tuple(map(int, torch.__version__.split(".")[:2])) < (2, 15))'; then
+    sed -i 's/-std=c++17/-std=c++20/g' setup.py
+    grep -n 'std=c++' setup.py
+fi
+
 # Fix the package version
 codebase_version=$(grep -E '^__version__\s*=\s*"' flash_attn/__init__.py | sed -E 's/^__version__\s*=\s*"([^"]+)".*/\1/')
 echo "Codebase version: ${codebase_version}"

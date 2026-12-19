@@ -1,147 +1,42 @@
 #!/usr/bin/env bash
-set -x
+# The sglang-kernel wheels on PyPI only contain SM90+ code: they import fine on
+# Orin (sm_87) and then fail on the first kernel call, so always build from source.
+set -ex
 
-# ===== Pretty logging helpers =====
-is_tty() { [[ -t 1 ]]; }
-if is_tty && command -v tput >/dev/null 2>&1; then
-  BOLD="$(tput bold)"; DIM="$(tput dim)"; RESET="$(tput sgr0)"
-  CYAN="$(tput setaf 6)"; GREEN="$(tput setaf 2)"; YELLOW="$(tput setaf 3)"; MAGENTA="$(tput setaf 5)"
-else
-  BOLD=""; DIM=""; RESET=""; CYAN=""; GREEN=""; YELLOW=""; MAGENTA=""
+: "${SGL_KERNEL_VERSION:?}" "${SGLANG_REF:?}" "${SGL_KERNEL_CUDA_ARCHS:?}" "${PIP_WHEEL_DIR:?}"
+
+# not /opt/sglang: the sglang package makes its own checkout there
+SRC=/tmp/sgl-kernel/src
+git init -q $SRC
+cd $SRC
+git fetch -q --depth 1 https://github.com/sgl-project/sglang "${SGLANG_REF}"
+git checkout -q FETCH_HEAD
+cd python/sglang/kernels/aot
+
+if [ "$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml)" != "${SGL_KERNEL_VERSION}" ]; then
+	echo "SGLang ${SGLANG_REF} doesn't provide sglang-kernel ${SGL_KERNEL_VERSION}, update packages/llm/sglang/version.py"
+	exit 1
 fi
 
-hr()      { printf "${DIM}%*s${RESET}\n" "$(tput cols 2>/dev/null || echo 80)" "" | tr " " "─"; }
-section() { printf "\n${BOLD}${CYAN}🔹 %s${RESET}\n" "$1"; }
-kv()      { printf "  ${DIM}%s${RESET}: %s\n" "$1" "$2"; }
-ok()      { printf "${GREEN}✔${RESET} %s\n" "$1"; }
-warn()    { printf "${YELLOW}⚠${RESET} %s\n" "$1"; }
-
-# ===== Required vars =====
-: "${SGL_KERNEL_VERSION:?SGL_KERNEL_VERSION must be set}"
-: "${PIP_WHEEL_DIR:?PIP_WHEEL_DIR must be set}"
-
-# ===== Deps =====
-apt update && apt install -y ccache
-uv pip install -U compressed-tensors decord2 ninja setuptools wheel numpy scikit-build-core twine
-
-REPO_URL="https://github.com/sgl-project/sglang"
-REPO_DIR="/opt/sglang"
-
-section "Build: SGLang ${SGL_KERNEL_VERSION}"
-echo "Tagged branch not found; cloning default branch"
-
-rm -rf "${REPO_DIR}"
-# first try: clone specific branch/tag
-git clone --recursive --depth 1 --branch ${SGL_KERNEL_BRANCH} ${REPO_URL} ${REPO_DIR} || \
-{ # fallback: try to init/fetch the specific commit
-  mkdir ${REPO_DIR} && cd ${REPO_DIR} && \
-  git init && git remote add origin ${REPO_URL} && \
-  git fetch --depth 1 origin ${SGL_KERNEL_BRANCH} && git checkout FETCH_HEAD
-} || \
-{ # last resort: clone default branch
-  cd "$(dirname ${REPO_DIR})" && rm -rf "$(basename ${REPO_DIR})" && \
-  git clone --recursive --depth 1 ${REPO_URL} ${REPO_DIR}
-}
-
-cd "${REPO_DIR}/sgl-kernel" || exit 1
-sed -i 's/==/>=/g' pyproject.toml
-
-section "Configuring parallelism"
-if [[ -z "${IS_SBSA}" || "${IS_SBSA}" == "1" || "${IS_SBSA,,}" == "true" ]]; then
-    export CPLUS_INCLUDE_PATH=/usr/local/cuda-13.0/targets/sbsa-linux/include/cccl
-fi
-export MAX_JOBS=6
-export CMAKE_BUILD_PARALLEL_LEVEL=6
-export NVCC_THREADS=2
-export CUDA_NVCC_FLAGS="-Xcudafe --threads=2"
-
-printf "\n${BOLD}${MAGENTA}🚀 Build Plan${RESET}\n"
-kv "MAX_JOBS" "${MAX_JOBS}"
-kv "CMAKE_BUILD_PARALLEL_LEVEL" "${CMAKE_BUILD_PARALLEL_LEVEL:-unset}"
-kv "NINJAFLAGS" "${NINJAFLAGS:-unset}"
-
-# You already compute/export these above in your pipeline; we just print them nicely.
-export TORCH_CUDA_ARCH_LIST="${TORCH_CUDA_ARCH_LIST}"
-export CUDA_VERSION="${CUDA_VERSION}"
-
-kv "TORCH_CUDA_ARCH_LIST" "${TORCH_CUDA_ARCH_LIST:-unset}"
-kv "CUDA_VERSION" "${CUDA_VERSION:-unset}"
-hr
-
-section "Toolchain versions"
-printf "${DIM}"
-echo "nvcc:";     nvcc --version || true
-echo "gcc:";      gcc  --version | sed -n '1,2p' || true
-echo "g++:";      g++  --version | sed -n '1,2p' || true
-echo "cmake:";    cmake --version | sed -n '1,2p' || true
-echo "python3:";  python3 --version || true
-echo "ninja:";    ninja --version || true
-printf "${RESET}"
-hr
-
-section "Building wheel → ${PIP_WHEEL_DIR}"
-ok "Generating sgl-kernel wheel (no build isolation, Ninja)…"
-
-cd "${REPO_DIR}/sgl-kernel" || exit 1
-
-# Apply always
-sed -i 's/set(\s*ENABLE_BELOW_SM90\s*OFF\s*)/set(ENABLE_BELOW_SM90 ON)/' CMakeLists.txt
-# Update the message to reflect that it's enabled
-sed -i 's/For aarch64, disable gencode below SM90 by default/For aarch64, enable gencode below SM90 by default/g' CMakeLists.txt
-
-if [[ "$(uname -m)" == "aarch64" && "${TORCH_CUDA_ARCH_LIST}" = "8.7" ]]; then
-  export MAX_JOBS=$(nproc)
-  export MAX_JOBS=$MAX_JOBS
-  export CMAKE_BUILD_PARALLEL_LEVEL=$((MAX_JOBS/2))
-  # Override parallel build env vars for SM 87 on Jetson devices
-  # Note: make sure you have sufficient swap space set to avoid out of memory problems
-  sed -i 's/set(\s*ENABLE_BELOW_SM90\s*OFF\s*)/set(ENABLE_BELOW_SM90 ON)/' CMakeLists.txt
-  # Change FA3 gencode from sm_90a to sm_87 for Jetson devices
-  sed -i 's/compute_90a,code=sm_90a/compute_87,code=sm_87/g' CMakeLists.txt
-  # Comment out nvfp4 source files (not compatible with SM 8.7)
-  sed -i '/nvfp4_expert_quant\.cu/s/^/# /' CMakeLists.txt
-  sed -i '/nvfp4_quant_entry\.cu/s/^/# /' CMakeLists.txt
-  sed -i '/nvfp4_quant_kernels\.cu/s/^/# /' CMakeLists.txt
-  sed -i '/nvfp4_scaled_mm_entry\.cu/s/^/# /' CMakeLists.txt
-  sed -i '/nvfp4_scaled_mm_kernels\.cu/s/^/# /' CMakeLists.txt
-  sed -i '/nvfp4_blockwise_moe\.cu/s/^/# /' CMakeLists.txt
-  # Comment out SM 80 and SM 89 gencode flags (not needed for SM 8.7)
-  sed -i '/-gencode=arch=compute_80,code=sm_80/s/^/# /' CMakeLists.txt
-  sed -i '/-gencode=arch=compute_89,code=sm_89/s/^/# /' CMakeLists.txt
-  ok "Applied SM 8.7 specific patches"
+if [ "${SGL_KERNEL_CUDA_ARCHS}" = "87" ]; then
+	# Only generate sm_87 code, instead of sm_80 to sm_121 on top of it
+	sed -i -E '/INFLLM_FLASH_CUDA_FLAGS/ s/compute_80,code=sm_80/compute_87,code=sm_87/' CMakeLists.txt
+	sed -i -E '/-gencode=arch=compute_/{/sm_87/!d}' CMakeLists.txt
+	grep -n 'gencode=' CMakeLists.txt
 fi
 
-cat CMakeLists.txt
+uv pip install scikit-build-core ninja wheel 'cmake<4'
 
-if [[ -z "${IS_SBSA}" || "${IS_SBSA}" == "0" || "${IS_SBSA,,}" == "false" ]]; then
-    uv build --wheel --no-build-isolation . --out-dir "${PIP_WHEEL_DIR}" \
-    --config-settings=cmake.args="-G;Ninja" \
-    --config-settings=cmake.define.TORCH_CUDA_ARCH_LIST="${TORCH_CUDA_ARCH_LIST}" \
-    --config-settings=cmake.define.CUDA_VERSION="${CUDA_VERSION}" \
-    --config-settings=cmake.define.SGL_KERNEL_ENABLE_FA3=1 \
-    --config-settings=cmake.define.ENABLE_BELOW_SM90=ON \
-    --config-settings=cmake.define.CMAKE_POLICY_VERSION_MINIMUM=3.5
-else
-    uv build --wheel --no-build-isolation . --out-dir "${PIP_WHEEL_DIR}" \
-      --config-settings=cmake.args="-G;Ninja" \
-      --config-settings=cmake.define.TORCH_CUDA_ARCH_LIST="${TORCH_CUDA_ARCH_LIST}" \
-      --config-settings=cmake.define.CUDA_VERSION="${CUDA_VERSION}" \
-      --config-settings=cmake.define.SGL_KERNEL_ENABLE_BF16=1 \
-      --config-settings=cmake.define.SGL_KERNEL_ENABLE_FP8=1 \
-      --config-settings=cmake.define.SGL_KERNEL_ENABLE_FP4=1 \
-      --config-settings=cmake.define.SGL_KERNEL_ENABLE_FA3=1 \
-      --config-settings=cmake.define.SGL_KERNEL_ENABLE_SM90A=1 \
-      --config-settings=cmake.define.SGL_KERNEL_ENABLE_SM100A=1 \
-      --config-settings=cmake.define.ENABLE_BELOW_SM90=ON \
-      --config-settings=cmake.define.CMAKE_POLICY_VERSION_MINIMUM=3.5
-fi
+export CMAKE_BUILD_PARALLEL_LEVEL=8
+uv build --wheel --no-build-isolation . --out-dir "${PIP_WHEEL_DIR}" \
+	-Ccmake.define.ENABLE_BELOW_SM90=ON \
+	-Ccmake.define.CUDA_VERSION="${CUDA_VERSION}" \
+	-Ccmake.define.SGL_KERNEL_COMPILE_THREADS=1
 
-section "Installing wheel"
-uv pip install "${PIP_WHEEL_DIR}/sgl"*.whl && ok "Wheel installed"
+uv pip install --no-deps "${PIP_WHEEL_DIR}"/sglang_kernel-*.whl
+cd /
+rm -rf $SRC
 
-cd "${REPO_DIR}" || exit 1
+python3 -c 'import sgl_kernel; print("sgl-kernel", sgl_kernel.__version__)'
 
-section "Uploading wheel"
-twine upload --verbose "${PIP_WHEEL_DIR}/sgl"*.whl \
-  && ok "Uploaded to ${TWINE_REPOSITORY_URL:-<default repo>}" \
-  || warn "Failed to upload wheel to ${TWINE_REPOSITORY_URL:-<unset>}"
+twine upload --verbose "${PIP_WHEEL_DIR}"/sglang_kernel-*.whl || echo "failed to upload wheel to ${TWINE_REPOSITORY_URL}"

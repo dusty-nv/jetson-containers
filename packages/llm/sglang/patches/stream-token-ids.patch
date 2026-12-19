@@ -1,0 +1,18 @@
+--- a/python/sglang/srt/entrypoints/openai/serving_chat.py
++++ b/python/sglang/srt/entrypoints/openai/serving_chat.py
+@@ -1752,11 +1752,10 @@
+                     "Please set stream=false when using return_prompt_token_ids=true."
+                 )
+             if request.return_token_ids:
+-                raise ValueError(
+-                    "return_token_ids is not supported with streaming on "
+-                    "/v1/chat/completions. Please set stream=false when using "
+-                    "return_token_ids=true."
+-                )
++                # Streamed chunks carry no per-choice token ids. Clients that send it
++                # (benchmarks counting multi-token chunks) still get the count in usage.
++                logger.debug("return_token_ids is ignored with streaming")
++                request.return_token_ids = False
+             if request.return_meta_info:
+                 raise ValueError(
+                     "return_meta_info is not supported with streaming. "

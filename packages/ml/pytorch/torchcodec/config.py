@@ -49,4 +49,5 @@ package = [
     torchcodec('0.13.0', pytorch='2.13', depends=['ffmpeg:8.1.2'], requires='>=36'),
     # vllm 0.31 requires torchcodec>=0.14
     torchcodec('0.17.0', pytorch='2.12', depends=['ffmpeg:8.1.2'], requires='>=36'),
+    torchcodec('0.17.0', pytorch='2.15', depends=['ffmpeg:8.1.2'], requires='>=36'),
 ]

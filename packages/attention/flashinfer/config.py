@@ -33,5 +33,6 @@ def flash_infer(version, version_spec=None, requires=None, default=False):
 
 package = [
     flash_infer('0.6.18', '0.6.18', default=(CUDA_VERSION >= Version('12.6'))), # Compatible with Spark and Thor
+    flash_infer('0.7.7', '0.7.7', default=False), # pinned by sglang main
     # flash_infer('latest', 'main', default=(CUDA_VERSION >= Version('12.6'))), # Thor compatibility
 ]
