@@ -1,11 +1,9 @@
-from jetson_containers import CUDA_ARCHITECTURES, IS_SBSA, CUDA_VERSION, update_dependencies
+from jetson_containers import CUDA_ARCHITECTURES, CUDA_VERSION, update_dependencies
+from packages.llm.sglang.version import SGLANG_REF, SGL_KERNEL_VERSION
 
 
-def sgl_kernel(version, branch=None, depends=None, default=False):
+def sgl_kernel(version, ref, depends=None, default=False):
     pkg = package.copy()
-
-    if not branch:
-        branch = f'v{version}'
 
     if depends:
         pkg['depends'] = update_dependencies(pkg['depends'], depends)
@@ -14,25 +12,16 @@ def sgl_kernel(version, branch=None, depends=None, default=False):
 
     pkg['build_args'] = {
         'SGL_KERNEL_VERSION': version,
-        'SGL_KERNEL_BRANCH': branch,
-        'IS_SBSA': IS_SBSA,
+        'SGLANG_REF': ref,
         'CUDA_VERSION': CUDA_VERSION,
-        'TORCH_CUDA_ARCH_LIST': ';'.join([f'{x/10:.1f}' for x in CUDA_ARCHITECTURES])
+        'SGL_KERNEL_CUDA_ARCHS': ' '.join([str(x) for x in CUDA_ARCHITECTURES]),
     }
-
-    builder = pkg.copy()
-
-    builder['name'] = f'sgl-kernel:{version}-builder'
-    builder['build_args'] = {**pkg['build_args'], **{'FORCE_BUILD': 'on'}}
 
     if default:
         pkg['alias'] = 'sgl-kernel'
-        builder['alias'] = 'sgl-kernel:builder'
 
-    return pkg, builder
+    return pkg
 
 package = [
-    sgl_kernel('0.5.11', default=True),
-    # Latest version from main branch.
-    sgl_kernel('latest', branch='main', default=False),
+    sgl_kernel(SGL_KERNEL_VERSION, ref=SGLANG_REF, depends=['pytorch:2.15'], default=True),
 ]

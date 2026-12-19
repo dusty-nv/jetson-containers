@@ -63,6 +63,8 @@ which python
 python --version
 
 # Upgrade pip and base utilities
+export UV_EXTRA_INDEX_URL=https://pypi.org/simple/
+export UV_INDEX_STRATEGY=unsafe-best-match
 uv pip install --upgrade --index-url "${PIP_INDEX_URL}" pip pkginfo
 
 which pip || true

@@ -1,0 +1,100 @@
+--- a/python/sglang/srt/layers/attention/qsa/kernel.py
++++ b/python/sglang/srt/layers/attention/qsa/kernel.py
+@@ -2,6 +2,7 @@
+ 
+ from __future__ import annotations
+ 
++import math
+ from typing import Optional
+ 
+ import torch
+@@ -25,6 +26,33 @@
+     return key_groups.float().mean(dim=1).to(key_groups.dtype)
+ 
+ 
++_largest_prefill_buffer = 0
++
++
++def empty_qsa_prefill_buffer(shape, dtype, device) -> torch.Tensor:
++    """``torch.empty`` for buffers that grow with the context at every prefill chunk.
++
++    At its exact size each one is slightly too large for the block the previous chunk
++    freed, so the caching allocator keeps every generation: gigabytes over a long
++    prompt, which a unified-memory device cannot spare. Power-of-two sizes are reused,
++    and the smaller generation is released when the size steps up."""
++    global _largest_prefill_buffer
++    shape = tuple(int(d) for d in shape)
++    numel = math.prod(shape)
++    nbytes = numel * torch.empty(0, dtype=dtype).element_size()
++    if torch.device(device).type != "cuda" or nbytes < 2 << 20:
++        return torch.empty(shape, dtype=dtype, device=device)
++    capacity = 1 << (nbytes - 1).bit_length()
++    if (
++        capacity > _largest_prefill_buffer
++        and not torch.cuda.is_current_stream_capturing()
++    ):
++        _largest_prefill_buffer = capacity
++        torch.cuda.empty_cache()
++    buffer = torch.empty(capacity, dtype=torch.uint8, device=device)
++    return buffer[:nbytes].view(dtype).view(shape)
++
++
+ def qsa_fast_topk(
+     logits: torch.Tensor,
+     row_starts: torch.Tensor,
+@@ -306,7 +334,9 @@
+     one launch: rows ``cu_blocks[i]:cu_blocks[i + 1]`` are sequence ``i``'s
+     blocks. ``total_blocks``/``max_blocks`` are host ints."""
+     heads, dim = compressed.shape[1:]
+-    output = compressed.new_empty((total_blocks, heads, dim))
++    output = empty_qsa_prefill_buffer(
++        (total_blocks, heads, dim), compressed.dtype, compressed.device
++    )
+     if total_blocks == 0:
+         return output
+     # Copy raw bytes: one kernel for every cache dtype (bf16 or FP8).
+--- a/python/sglang/srt/layers/attention/qsa/mqa.py
++++ b/python/sglang/srt/layers/attention/qsa/mqa.py
+@@ -7,6 +7,7 @@
+ 
+ import torch
+ 
++from sglang.srt.layers.attention.qsa.kernel import empty_qsa_prefill_buffer
+ from sglang.srt.utils.device import (
+     is_gfx95_supported,
+     is_hip,
+@@ -642,7 +643,7 @@
+     block_n = 64
+     padding = (-rows) % block_q
+     padded_rows = rows + padding
+-    logits = torch.empty((padded_rows, width), dtype=torch.float32, device=q.device)
++    logits = empty_qsa_prefill_buffer((padded_rows, width), torch.float32, q.device)
+     scoring_dtype = _scoring_dtype(q, k)
+     q_padded = q.to(scoring_dtype).contiguous()
+     starts = row_starts.to(device=q.device, dtype=torch.int32).contiguous()
+--- a/python/sglang/srt/layers/attention/qsa/sparse_attn.py
++++ b/python/sglang/srt/layers/attention/qsa/sparse_attn.py
+@@ -10,6 +10,7 @@
+     dequant_compressed_kv_fp4,
+ )
+ from sglang.srt.batch_invariant_ops import is_batch_invariant_mode_enabled
++from sglang.srt.layers.attention.qsa.kernel import empty_qsa_prefill_buffer
+ 
+ _H20_CONFIGS = [
+     (32, (32, 8, 2)),
+@@ -381,11 +382,11 @@
+         assert output_dtype is not None
+         assert k_scales.is_contiguous() and v_scales.is_contiguous()
+         dim *= 2
+-    packed_k = torch.empty(
+-        (total_k, heads, dim), dtype=output_dtype or k.dtype, device=k.device
++    packed_k = empty_qsa_prefill_buffer(
++        (total_k, heads, dim), output_dtype or k.dtype, k.device
+     )
+-    packed_v = torch.empty(
+-        (total_k, heads, dim), dtype=output_dtype or v.dtype, device=v.device
++    packed_v = empty_qsa_prefill_buffer(
++        (total_k, heads, dim), output_dtype or v.dtype, v.device
+     )
+     batch_size = req_indices.numel()
+     blocks_per_request = triton.cdiv(max_k * heads * dim, 1024)

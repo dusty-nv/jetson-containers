@@ -22,7 +22,8 @@ def run_inference():
     clear_memory()  # <-- Clean before creating the model
     llm = LLM(
         model="facebook/opt-125m",
-        gpu_memory_utilization=0.5,
+        kv_cache_memory_bytes=2 * 1024**3,  # fixed KV cache: skips the memory profiling assert (unified memory on Jetson)
+        gpu_memory_utilization=0.2,         # with the above, only checks free memory >= 20% of total at startup
         enforce_eager=True
     )
 

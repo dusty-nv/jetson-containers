@@ -24,12 +24,17 @@ fi
 
 echo "Building with MAX_JOBS=$MAX_JOBS and CMAKE_BUILD_PARALLEL_LEVEL=$MAX_JOBS"
 
+# BUILD_VERSION skips the +<sha>.d<date> local suffix
+BUILD_VERSION=${XFORMERS_VERSION} \
 MAX_JOBS=$MAX_JOBS \
 CMAKE_BUILD_PARALLEL_LEVEL=$MAX_JOBS \
 XFORMERS_DISABLE_FLASH_ATTN=1 \
 XFORMERS_MORE_DETAILS=1 \
 python3 setup.py --verbose bdist_wheel --dist-dir /opt/xformers/wheels
 
+# mslk wheel comes from the PyTorch index; mirror it to devpi with xformers
+pip download --no-deps mslk==${MSLK_VERSION} --index-url https://download.pytorch.org/whl/cu132 -d /opt/xformers/wheels
+
 uv pip install /opt/xformers/wheels/*.whl
 
-twine upload --verbose /opt/xformers/wheels/xformers*.whl || echo "failed to upload wheel to ${TWINE_REPOSITORY_URL}"
+twine upload --verbose /opt/xformers/wheels/xformers*.whl /opt/xformers/wheels/mslk*.whl || echo "failed to upload wheel to ${TWINE_REPOSITORY_URL}"

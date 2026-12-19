@@ -14,7 +14,7 @@ git clone --branch "${OPENCV_VERSION}" --recursive https://github.com/opencv/ope
   || git clone --recursive https://github.com/opencv/opencv_contrib
 
 git clone --branch "${OPENCV_PYTHON}" --recursive https://github.com/opencv/opencv-python \
-  || git clone --recursive https://github.com/opencv/opencv-python && export ENABLE_ROLLING=1
+  || { git clone --recursive https://github.com/opencv/opencv-python && export ENABLE_ROLLING=1; }
 
 cd /opt/opencv-python/opencv || git checkout --recurse-submodules origin/4.x
 git checkout --recurse-submodules ${OPENCV_VERSION} || git checkout --recurse-submodules origin/4.x
@@ -27,7 +27,8 @@ git checkout --recurse-submodules ${OPENCV_VERSION} || git checkout --recurse-su
 cd ../
 
 # apply patches to setup.py
-git apply $TMP/patches.diff || echo "failed to apply git patches"
+# required: keeps find_version.py from appending +<sha> to the wheel version
+git apply $TMP/patches.diff
 git diff
 
 # OpenCV looks for the cuDNN version in cudnn_version.h, but it's been renamed to cudnn_version_v8.h

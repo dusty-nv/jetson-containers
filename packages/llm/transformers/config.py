@@ -163,6 +163,10 @@ def transformers_pypi(version, default=False, requires=None) -> list:
                 log_verbose(f"Using latest version from PyPI: {version}")
 
     pkg['name'] = f'transformers:{version}'
+    pkg['build_args'] = {
+        'TRANSFORMERS_PACKAGE': f'transformers=={version}',
+        'TRANSFORMERS_VERSION': version,
+    }
 
     if default:
         pkg['alias'] = 'transformers'
@@ -202,8 +206,10 @@ def transformers_git(version, repo='huggingface/transformers', branch=None, requ
 # anything using transformers if you want to use load_in_8bit/load_in_4bit or AutoGPTQ quantization
 # built-into transformers, use the 'bitsandbytes' or 'auto_gptq' containers directly instead of transformers container
 package = [
-    transformers_pypi('latest', default=(L4T_VERSION.major >= 36), requires='>=36'),
-    transformers_pypi('4.46.3', default=(L4T_VERSION.major < 36), requires='<36'),   # 4.46.3 is the last version that supports Python 3.8
+    transformers_pypi('5.14.1', default=True, requires='>=36'),
+    transformers_pypi('5.16.1', requires='>=36'),
+    transformers_pypi('5.19.0', requires='>=36'), # pinned by sglang main
+    # transformers_pypi('4.46.3', default=(L4T_VERSION.major < 36), requires='<36'),   # 4.46.3 is the last version that supports Python 3.8
     # Commenting out git version to avoid version conflicts
     # transformers_git('latest', default=False, requires=None),                         # will always resolve to the latest git version from huggingface/transformers
 ]

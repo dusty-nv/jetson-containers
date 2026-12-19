@@ -2,7 +2,7 @@
 # name: tensorrt_edgellm
 # group: llm
 # config: config.py
-# depends: [cuda, cudastack:standard, cmake, python, numpy, pytorch, torchvision, transformers, nvidia_modelopt]
+# depends: [cuda, cudastack:standard, cmake, python, numpy, pytorch, torchvision, transformers, nvidia_modelopt, pybind11]
 # buildkit_device: nvidia.com/gpu=all
 # requires: '>=36'
 # test: test.py
@@ -13,11 +13,8 @@ FROM ${BASE_IMAGE}
 
 ARG TENSORRT_EDGELLM_VERSION \
     TENSORRT_EDGELLM_BRANCH \
-    CUDA_ARCHITECTURES \
     FORCE_BUILD=off \
     SOURCE_DIR=/opt/TensorRT-Edge-LLM
-
-ADD https://api.github.com/repos/NVIDIA/TensorRT-Edge-LLM/git/refs/heads/main /tmp/tensorrt_edgellm_version.json
 
 COPY install.sh build.sh /tmp/tensorrt_edgellm/
 

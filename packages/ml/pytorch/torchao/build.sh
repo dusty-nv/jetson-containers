@@ -8,7 +8,7 @@ git clone --recursive --depth=1 https://github.com/pytorch/ao /opt/torchao
 cd /opt/torchao
 #git checkout v${TORCHAO_VERSION}
 
-#export TORCH_CUDA_ARCH_LIST="8.7"
+export TORCH_CUDA_ARCH_LIST="8.7"
 export MAX_JOBS=$(nproc)
 export CMAKE_BUILD_TYPE=Release
 sed -i -E 's/(version[[:space:]]*=[[:space:]]*version)[[:space:]]*\+[[:space:]]*version_suffix,/\1,/' setup.py

@@ -18,7 +18,11 @@ def ffmpeg(source, version=None, requires=None, default=False, alias=[]):
   if source == 'git':
     if not version:
       raise ValueError('ffmpeg version is required to build from git sources')
-    pkg['build_args'] = {'FFMPEG_VERSION': version}
+    pkg['build_args'] = {
+      'FFMPEG_VERSION': version,
+      'AOM_REF': 'v3.15.2',
+      'AOM_SHA': 'af3dc9aadc793c1b00edc003e3fc19a44fdeb574',
+    }
     pkg['depends'] = pkg['depends'] + ['cmake', 'video-codec-sdk']
     tag = version
   else:
@@ -34,6 +38,7 @@ def ffmpeg(source, version=None, requires=None, default=False, alias=[]):
 package = [
   # ffmpeg('apt', default=True),
   ffmpeg('git', version='7.1', alias=['ffmpeg:7.1'], default=False),
-  ffmpeg('git', version='8.1', alias=['ffmpeg:8.1'], default=True),
+  ffmpeg('git', version='8.1', alias=['ffmpeg:8.1'], default=False),
+  ffmpeg('git', version='8.1.2', alias=['ffmpeg:8.1.2'], default=True),
   ffmpeg('jetpack', requires='==36.*'),
 ]

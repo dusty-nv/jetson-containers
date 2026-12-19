@@ -1,5 +1,3 @@
-from jetson_containers import CUDA_VERSION, CUDA_ARCHITECTURES
-
 def tensorrt_edgellm(version, branch=None, requires=None, default=False):
     pkg = package.copy()
 
@@ -11,8 +9,9 @@ def tensorrt_edgellm(version, branch=None, requires=None, default=False):
     pkg['build_args'] = {
         'TENSORRT_EDGELLM_VERSION': version,
         'TENSORRT_EDGELLM_BRANCH': branch,
-        'CUDA_ARCHITECTURES': ';'.join([str(x) for x in CUDA_ARCHITECTURES]),
     }
+
+    pkg['test'] = f'test.py {version}'
 
     if requires:
         pkg['requires'] = requires
@@ -28,5 +27,5 @@ def tensorrt_edgellm(version, branch=None, requires=None, default=False):
     return pkg, builder
 
 package = [
-    tensorrt_edgellm('0.5.0', requires='>=36', default=True),
+    tensorrt_edgellm('0.10.1', requires='>=36', default=True),
 ]
